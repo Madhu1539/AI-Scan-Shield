@@ -1,0 +1,61 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install backend dependencies
+        run: pip install -r requirements.txt
+      - name: Lint (ruff)
+        run: ruff check app tests scripts
+      - name: Run pytest
+        run: pytest -v
+      - name: Verify OpenAPI schema is in sync
+        run: |
+          python scripts/export_openapi.py
+          git diff --exit-code ../contracts/openapi.json
+
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install dependencies
+        run: npm ci
+      - name: Lint (includes react/no-danger XSS check)
+        run: npm run lint
+      - name: Typecheck & Build
+        run: npm run build
+      - name: Run Vitest
+        run: npm test
+
+  secret-scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check for common secret patterns
+        run: |
+          if grep -rnE "(AIza[0-9A-Za-z_-]{35}|sk-[A-Za-z0-9]{32,}|-----BEGIN (RSA|EC|OPENSSH) PRIVATE KEY-----)" backend frontend docs; then
+            echo "Potential secret detected!"
+            exit 1
+          fi
