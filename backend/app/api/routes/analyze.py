@@ -57,8 +57,8 @@ async def health_check() -> HealthResponse:
     "/analyze/text",
     response_model=AnalysisResult,
     responses={
-        413: {"model": ErrorEnvelope},
-        422: {"model": ErrorEnvelope},
+        413: {"model": ErrorEnvelope, "description": "Content Too Large"},
+        422: {"model": ErrorEnvelope, "description": "Unprocessable Content"},
         429: {"model": ErrorEnvelope},
         503: {"model": ErrorEnvelope},
     },
@@ -151,7 +151,7 @@ async def analyze_text(
     "/analyze/url",
     response_model=AnalysisResult,
     responses={
-        422: {"model": ErrorEnvelope},
+        422: {"model": ErrorEnvelope, "description": "Unprocessable Content"},
         429: {"model": ErrorEnvelope},
         503: {"model": ErrorEnvelope},
     },
