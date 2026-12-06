@@ -28,7 +28,7 @@ services:
       - key: GEMINI_API_KEY
         sync: false
       - key: GEMINI_MODEL
-        value: gemini-2.5-flash
+        value: gemini-3.5-flash-lite
       - key: SAFE_BROWSING_API_KEY
         sync: false
       - key: URLHAUS_AUTH_KEY
