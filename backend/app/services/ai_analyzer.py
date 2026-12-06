@@ -173,14 +173,16 @@ async def run_ai_assessment(
     llm_caller: Any = None,
 ) -> AICheckOutcome:
     """Run backend-only LLM structured assessment with schema + grounding checks (§7.5.1)."""
-    if not settings.gemini_api_key and llm_caller is None:
+    api_key = settings.gemini_api_key.strip().strip('"').strip("'")
+    model_name = settings.gemini_model.strip().strip('"').strip("'") or "gemini-3.5-flash-lite"
+    if not api_key and llm_caller is None:
         return AICheckOutcome(
             status=CheckStatus.UNAVAILABLE,
             ai_score=None,
             evidence_sufficiency=None,
             category=ScamCategory.UNKNOWN,
             provider="gemini",
-            model=settings.gemini_model,
+            model=model_name,
             error_code="not_configured",
         )
 
@@ -191,47 +193,57 @@ async def run_ai_assessment(
     for attempt in range(2):  # §8.1: at most one automatic retry for schema failures
         try:
             raw_json = await asyncio.wait_for(
-                asyncio.to_thread(caller, settings.gemini_api_key, settings.gemini_model, prompt),
+                asyncio.to_thread(caller, api_key, model_name, prompt),
                 timeout=settings.llm_timeout_seconds,
             )
         except TimeoutError:
+            logger.warning("ai_provider_timeout model=%s", model_name)
             return AICheckOutcome(
                 status=CheckStatus.UNAVAILABLE,
                 ai_score=None,
                 evidence_sufficiency=None,
                 category=ScamCategory.UNKNOWN,
                 provider="gemini",
-                model=settings.gemini_model,
+                model=model_name,
                 error_code="provider_timeout",
             )
         except ValueError as exc:
             err_msg = str(exc).lower()
             code = "safety_blocked" if "safety" in err_msg else "provider_unavailable"
+            logger.warning("ai_provider_value_error code=%s model=%s", code, model_name)
             return AICheckOutcome(
                 status=CheckStatus.UNAVAILABLE,
                 ai_score=None,
                 evidence_sufficiency=None,
                 category=ScamCategory.UNKNOWN,
                 provider="gemini",
-                model=settings.gemini_model,
+                model=model_name,
                 error_code=code,
             )
         except Exception as exc:
-            err_lower = str(exc).lower()
+            raw_err = str(exc)
+            sanitized_err = raw_err.replace(api_key, "[REDACTED]") if api_key else raw_err
+            err_lower = sanitized_err.lower()
             if "429" in err_lower or "quota" in err_lower or "resource_exhausted" in err_lower:
                 code = "quota_exceeded"
             elif "safety" in err_lower or "blocked" in err_lower:
                 code = "safety_blocked"
             else:
                 code = "provider_unavailable"
-            logger.warning("ai_provider_error", extra={"error_code": code})
+            logger.warning(
+                "ai_provider_error code=%s model=%s type=%s detail=%s",
+                code,
+                model_name,
+                type(exc).__name__,
+                sanitized_err[:240],
+            )
             return AICheckOutcome(
                 status=CheckStatus.UNAVAILABLE,
                 ai_score=None,
                 evidence_sufficiency=None,
                 category=ScamCategory.UNKNOWN,
                 provider="gemini",
-                model=settings.gemini_model,
+                model=model_name,
                 error_code=code,
             )
 
